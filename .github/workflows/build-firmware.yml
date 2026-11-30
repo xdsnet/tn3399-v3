@@ -1,0 +1,157 @@
+name: Build TN3399_V3 firmware
+
+on:
+  # 推送 v* 标签时自动构建并发布 Release
+  push:
+    tags:
+      - 'v*'
+  # 也可在 Actions 页面手动触发；勾选 publish 时创建/更新 Release
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Create or update GitHub Release for this build'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tn3399-firmware-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          if command -v docker >/dev/null 2>&1; then
+            docker image prune --all --force || true
+          fi
+          df -h .
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git curl xz-utils cmake bison flex bc \
+            libssl-dev libncurses-dev libgnutls28-dev \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+            swig python3-dev python3-setuptools python3-pyelftools \
+            device-tree-compiler file binutils kmod parted util-linux \
+            vim-common aria2
+
+      - name: Disable domestic GitHub proxy on runner
+        run: sed -i 's/^USE_GH_PROXY=.*/USE_GH_PROXY=0/' config/project.env
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            sources/.tarballs
+            sources/base
+            firmware
+          key: tn3399-downloads-${{ hashFiles('config/project.env', 'scripts/fetch-sources.sh') }}
+          restore-keys: |
+            tn3399-downloads-
+
+      - name: Prepare Armbian base image
+        shell: bash
+        run: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          source config/project.env
+          IMG="$(basename "$ARMBIAN_BASE_URL")"
+          mkdir -p sources/base
+          if [[ ! -f "sources/base/$IMG" ]] || \
+             [[ "$(sha256sum "sources/base/$IMG" | awk '{print $1}')" != "$ARMBIAN_BASE_SHA" ]]; then
+            echo "Downloading $IMG"
+            curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 --max-time 3600 \
+              -o "sources/base/$IMG" "$ARMBIAN_BASE_URL" || {
+              echo "Direct download failed; trying torrent fallback"
+              BASE="https://mirrors.ustc.edu.cn/armbian-dl/nanopim4v2/archive"
+              curl -fsSL --retry 3 --connect-timeout 30 -o /tmp/base.torrent "$BASE/${IMG}.torrent"
+              aria2c --continue=true --max-tries=0 --seed-time=0 \
+                --dir=sources/base --out="$IMG" /tmp/base.torrent
+            }
+          fi
+          printf '%s  %s\n' "$ARMBIAN_BASE_SHA" "sources/base/$IMG" | sha256sum -c -
+
+      - name: Fetch sources and firmware
+        run: make fetch
+
+      - name: Build U-Boot
+        run: make uboot
+
+      - name: Build vendor 6.1 kernel
+        run: make kernel
+
+      - name: Build MPP userspace
+        run: make mpp
+
+      - name: Assemble flash image
+        run: make image
+
+      - name: Verify build
+        run: |
+          set -euo pipefail
+          STRICT=1 make verify
+          sudo bash scripts/verify-artifacts.sh
+
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp output/Armbian_TN3399_V3_vendor6.1_*.img release/
+          cp output/bootloader/u-boot-rockchip.bin release/
+          cp output/bootloader/idbloader.img release/ 2>/dev/null || true
+          cp output/bootloader/u-boot.itb release/ 2>/dev/null || true
+          cp output/kernel/Image release/
+          cp output/kernel/rk3399-tn3399-v3.dtb release/
+          cp output/kernel/System.map release/
+          cp output/kernel/kernel-version.txt release/
+          cp output/kernel/.config release/kernel.config
+          (cd output && sha256sum Armbian_TN3399_V3_vendor6.1_*.img) > release/SHA256SUMS
+          ls -lh release
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tn3399-firmware-${{ github.run_id }}
+          path: release/*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ -z "$TAG" || "$TAG" == "main" || "$TAG" == "master" ]]; then
+            TAG="${GITHUB_SHA::7}"
+          fi
+          NOTES="Automated build from ${GITHUB_SHA}. See README.md for flashing instructions."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* \
+              --title "TN3399_V3 firmware ${TAG}" \
+              --notes "$NOTES"
+          fi
