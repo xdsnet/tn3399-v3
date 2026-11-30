@@ -26,8 +26,8 @@ cmake -DCMAKE_BUILD_TYPE=Release \
       -G "Unix Makefiles" \
       "$MPP_DIR"
 
-info "编译 MPP"
-cmake --build . -j"$(nproc)"
+info "编译 MPP（并行任务 ${BUILD_JOBS}，nice ${BUILD_NICE}）"
+run_build cmake --build . -j"${BUILD_JOBS}"
 
 info "安装 MPP 到 ${OUT_DIR}（DESTDIR 方式）"
 rm -rf "$OUT_DIR"

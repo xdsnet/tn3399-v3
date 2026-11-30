@@ -49,8 +49,8 @@ echo "$KVER" > "${OUTPUT_DIR}/kernel-version.txt"
 # 兼容发布步骤从 output/kernel/ 下读取版本号。
 echo "$KVER" > "${OUT_DIR}/kernel-version.txt"
 
-info "编译 Image / dtbs / modules"
-make -j"$(nproc)" Image dtbs modules
+info "编译 Image / dtbs / modules（并行任务 ${BUILD_JOBS}，nice ${BUILD_NICE}）"
+run_build make -j"${BUILD_JOBS}" Image dtbs modules
 
 ensure_dir "$OUT_DIR"
 cp -f arch/arm64/boot/Image "${OUT_DIR}/Image"

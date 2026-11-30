@@ -24,6 +24,24 @@ warn()  { printf '\033[1;33m[WARN]\033[0m  %s\n' "$*" >&2; }
 die()   { printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
 run()   { info "执行: $*"; "$@"; }
 
+# 构建并发与优先级控制。
+# config/project.env 默认 BUILD_JOBS=2 / BUILD_NICE=10；环境变量可临时覆盖：
+#   TN3399_BUILD_JOBS=4 make kernel
+#   TN3399_LOW_RESOURCE=1 make image   # 强制 1 个任务
+BUILD_JOBS="${TN3399_BUILD_JOBS:-${BUILD_JOBS:-2}}"
+BUILD_NICE="${BUILD_NICE:-10}"
+[[ "${BUILD_JOBS}" =~ ^[0-9]+$ ]] || BUILD_JOBS=2
+if [[ "${TN3399_LOW_RESOURCE:-0}" == "1" ]]; then
+    BUILD_JOBS=1
+fi
+run_build() {
+    if command -v nice >/dev/null 2>&1; then
+        nice -n "${BUILD_NICE}" "$@"
+    else
+        "$@"
+    fi
+}
+
 ensure_dir() { mkdir -p "$1"; }
 
 require_cmd() {

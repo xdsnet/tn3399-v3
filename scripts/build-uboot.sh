@@ -47,8 +47,8 @@ export BL31="${BL31_PATH}"
 export ROCKCHIP_TPL="${DDR_PATH}"
 export CROSS_COMPILE
 
-info "编译 U-Boot（binman 输出 u-boot-rockchip.bin）"
-make -j"$(nproc)"
+info "编译 U-Boot（binman 输出 u-boot-rockchip.bin，并行任务 ${BUILD_JOBS}，nice ${BUILD_NICE}）"
+run_build make -j"${BUILD_JOBS}"
 
 ensure_dir "$OUT_DIR"
 for f in u-boot-rockchip.bin idbloader.img u-boot.itb u-boot.dtb; do
