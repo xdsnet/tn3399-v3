@@ -53,6 +53,8 @@ ensure_dir "$OUT_DIR"
 cp -f arch/arm64/boot/Image "${OUT_DIR}/Image"
 cp -f "arch/arm64/boot/dts/rockchip/${DTB_NAME}" "${OUT_DIR}/${DTB_NAME}"
 [[ -f System.map ]] && cp -f System.map "${OUT_DIR}/System.map"
+# 校验脚本与发布产物都依赖 output/kernel/.config；必须随构建一起输出。
+cp -f .config "${OUT_DIR}/.config"
 
 info "安装模块到 ${MOD_DIR}"
 rm -rf "$MOD_DIR"
