@@ -9,6 +9,7 @@ KDIR="${SOURCES_DIR}/linux-rockchip"
 OUT_DIR="${OUTPUT_DIR}/kernel"
 MOD_DIR="${OUTPUT_DIR}/modules"
 ensure_dir "$OUTPUT_DIR"
+ensure_dir "$OUT_DIR"
 
 [[ -f "${KDIR}/Makefile" && -f "${KDIR}/arch/arm64/configs/rockchip_linux_defconfig" ]] \
     || die "未找到内核源码，请先执行 make fetch"
