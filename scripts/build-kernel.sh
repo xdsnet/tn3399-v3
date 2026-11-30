@@ -45,6 +45,8 @@ make "$(basename "$DEFCONFIG")"
 KVER="$(make -s kernelrelease)"
 info "内核版本: ${KVER}"
 echo "$KVER" > "${OUTPUT_DIR}/kernel-version.txt"
+# 兼容发布步骤从 output/kernel/ 下读取版本号。
+echo "$KVER" > "${OUT_DIR}/kernel-version.txt"
 
 info "编译 Image / dtbs / modules"
 make -j"$(nproc)" Image dtbs modules
